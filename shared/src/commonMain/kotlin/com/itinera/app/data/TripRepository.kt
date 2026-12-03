@@ -936,15 +936,20 @@ class TripRepository {
      * Delete everything this user owns or is a member of, ahead of account deletion:
      * owned trips are cascade-deleted (documents/expenses/activities/payments, then
      * the trip itself); trips the user only belongs to are just left. Also clears
-     * their personal checklist and any un-migrated legacy records. Firestore only —
+     * their personal checklist, any un-migrated legacy records and the itineraries they
+     * shared by link or in the Community. Firestore only —
      * uploaded files on Cloudinary aren't reachable from the client without the
      * account's admin credentials, so those aren't removed here.
+     *
+     * Throws when an owned trip couldn't be deleted: once the account is gone nobody could
+     * reach that trip again, so the caller must not go on to delete the account.
      */
     suspend fun deleteAllUserData(uid: String) {
         val ownedAndMember = tripService.loadTrips(uid)
+        var tripFailure: Throwable? = null
         for (trip in ownedAndMember) {
             if (trip.isOwnedBy(uid)) {
-                runCatching { tripService.deleteTripCascade(trip.id) }
+                runCatching { tripService.deleteTripCascade(trip.id) }.onFailure { tripFailure = it }
             } else {
                 runCatching {
                     inviteService.removeSelfFromSubcollections(trip.id, uid)
@@ -952,6 +957,8 @@ class TripRepository {
                 }
             }
         }
+        tripFailure?.let { throw it }
+        runCatching { sharedItineraryService.unpublishAll(uid) }
         runCatching { checklistService.deleteAllForUser(uid) }
         runCatching { expenseService.deleteLegacyForUser(uid) }
         runCatching { docService.deleteLegacyForUser(uid) }

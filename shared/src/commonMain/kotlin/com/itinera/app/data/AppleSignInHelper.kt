@@ -33,6 +33,12 @@ sealed interface AppleSignInResult {
 
 expect class AppleSignInHelper {
     suspend fun signIn(): AppleSignInResult
+
+    /**
+     * Revokes the app's Sign in with Apple access, using the authorization code from the latest [signIn] (valid for
+     * about five minutes, usable once). False when it couldn't be revoked.
+     */
+    suspend fun revokeAccess(): Boolean
 }
 
 @Composable

@@ -82,12 +82,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import kotlin.coroutines.cancellation.CancellationException
+import com.itinera.app.data.AppleSignInResult
 import com.itinera.app.data.FeatureBadges
+import com.itinera.app.data.GoogleSignInResult
 import com.itinera.app.data.PackingGroups
 import com.itinera.app.data.TripRepository
 import com.itinera.app.data.greetingDestinationForTrip
 import com.itinera.app.data.imageQueryForTrip
 import com.itinera.app.data.packingSuggestions
+import com.itinera.app.data.rememberAppleSignInHelper
+import com.itinera.app.data.rememberGoogleSignInHelper
 import com.itinera.app.i18n.Language
 import com.itinera.app.i18n.LocalStrings
 import com.itinera.app.i18n.stringsFor
@@ -324,6 +329,8 @@ private fun AppContent(
     }
 
     val scope = rememberCoroutineScope()
+    val googleHelper = rememberGoogleSignInHelper()   // confirm identity before deleting the account
+    val appleHelper = rememberAppleSignInHelper()
     val topLevel = remember { setOf(Screen.Home, Screen.Calendar, Screen.Currency, Screen.Split, Screen.Settings) }
 
     // Bumped by the nav bar's search button. Home watches it and opens its search
@@ -1058,15 +1065,46 @@ private fun AppContent(
                                             navigator.resetTo(Screen.Login)
                                         }
                                     },
-                                    onDeleteAccount = {
+                                    confirmWithPassword = repository.authService.deletionConfirmMethod(getPlatform().isIos) == "password",
+                                    onDeleteAccount = { password, onFinished ->
+                                        // Runs in the app's scope so leaving the screen can't stop it halfway.
                                         scope.launch {
-                                            val uid = repository.authService.currentUid
+                                            val auth = repository.authService
+                                            // Confirm who this is BEFORE touching any data. Firebase only deletes an
+                                            // account after a recent sign-in, so without this the data was wiped and
+                                            // the account itself survived.
+                                            try {
+                                                when (auth.deletionConfirmMethod(getPlatform().isIos)) {
+                                                    "apple" -> when (val r = appleHelper.signIn()) {
+                                                        is AppleSignInResult.Success -> auth.reauthenticateWithApple(r.credential)
+                                                        AppleSignInResult.Cancelled -> { onFinished(null); return@launch }
+                                                        is AppleSignInResult.Failed -> error(r.reason)
+                                                    }
+                                                    "google" -> when (val r = googleHelper.signIn()) {
+                                                        is GoogleSignInResult.Success -> auth.reauthenticateWithGoogle(r.tokens)
+                                                        GoogleSignInResult.Cancelled -> { onFinished(null); return@launch }
+                                                        is GoogleSignInResult.Failed -> error(r.reason)
+                                                    }
+                                                    else -> auth.reauthenticate(password)
+                                                }
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                println("ITINERA: DELETE ACCOUNT NOT CONFIRMED — ${e.message}")
+                                                val usesPassword = auth.deletionConfirmMethod(getPlatform().isIos) == "password"
+                                                onFinished(if (usesPassword && auth.isWrongPassword(e)) s.wrongCurrentPassword else s.couldntDeleteAccount)
+                                                return@launch
+                                            }
+
+                                            val uid = auth.currentUid
                                             try {
                                                 if (uid != null) {
                                                     repository.deleteAllUserData(uid)
                                                     repository.profileService.deleteProfile(uid)
                                                 }
-                                                repository.authService.deleteAccount()
+                                                // Best effort: the account is deleted even if Apple can't be reached.
+                                                if (auth.deletionConfirmMethod(getPlatform().isIos) == "apple") appleHelper.revokeAccess()
+                                                auth.deleteAccount()
                                                 // ⬅ FIX (empty card) — the account was
                                                 // deleted from Firebase but left in the
                                                 // remembered list, so it kept appearing
@@ -1076,15 +1114,12 @@ private fun AppContent(
                                                 quickSwitchMethod = null
                                                 navigator.resetTo(Screen.Login)
                                                 pillMessage = s.accountDeleted
+                                                onFinished(null)
+                                            } catch (e: CancellationException) {
+                                                throw e
                                             } catch (e: Exception) {
-                                                // ⬅ FIX — the old catch navigated to
-                                                // Login silently, so a failed deletion
-                                                // looked exactly like a successful one.
-                                                // Firebase throws requires-recent-login
-                                                // here on an older session, which is the
-                                                // common case.
                                                 println("ITINERA: DELETE ACCOUNT FAILED — ${e.message}")
-                                                pillMessage = s.couldntDeleteAccount
+                                                onFinished(s.couldntDeleteAccount)
                                             }
                                         }
                                     },

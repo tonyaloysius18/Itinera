@@ -1,5 +1,6 @@
 import SwiftUI
 import FirebaseCore
+import FirebaseAuth
 import GoogleSignIn
 import EventKitUI
 import Translation
@@ -54,6 +55,19 @@ struct iOSApp: App {
             }
             AppleSignInHolder.shared.coordinator = coordinator   // keep alive during the flow
             coordinator.start()
+        }
+
+        // Account deletion: Apple requires the app's Sign in with Apple token to be revoked.
+        IosAppleSignIn.shared.revoker = { onResult in
+            guard let code = AppleSignInHolder.shared.authorizationCode else {
+                _ = onResult(false)
+                return
+            }
+            AppleSignInHolder.shared.authorizationCode = nil   // single use
+            Auth.auth().revokeToken(withAuthorizationCode: code) { error in
+                if let error = error { print("Apple token revocation failed: \(error.localizedDescription)") }
+                _ = onResult(KotlinBoolean(bool: error == nil))
+            }
         }
 
         // ===== Calendar (EventKit) bridge =====
@@ -173,6 +187,8 @@ final class CalendarEditDelegate: NSObject, EKEventEditViewDelegate {
 final class AppleSignInHolder {
     static let shared = AppleSignInHolder()
     var coordinator: AppleSignInCoordinator?
+    /// From the latest authorization; needed to revoke the token when the account is deleted.
+    var authorizationCode: String?
 }
 
 /// Runs the native "Sign in with Apple" flow and hands Firebase what it needs:
@@ -224,6 +240,9 @@ final class AppleSignInCoordinator: NSObject,
                      "Apple returned an authorization without a usable identity token")
             return
         }
+
+        AppleSignInHolder.shared.authorizationCode = credential.authorizationCode
+            .flatMap { String(data: $0, encoding: .utf8) }
 
         // Apple sends these ONLY on the first authorization for this Apple ID +
         // app pair, and never inside the JWT. Whatever arrives here is the only

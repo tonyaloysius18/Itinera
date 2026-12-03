@@ -3,6 +3,7 @@ package com.itinera.app.data
 import com.itinera.app.model.UserProfile
 import dev.gitlive.firebase.Firebase
 import dev.gitlive.firebase.auth.EmailAuthProvider
+import dev.gitlive.firebase.auth.FirebaseAuthInvalidCredentialsException
 import dev.gitlive.firebase.auth.FirebaseUser
 import dev.gitlive.firebase.auth.GoogleAuthProvider
 import dev.gitlive.firebase.auth.OAuthProvider
@@ -34,6 +35,35 @@ class AuthService {
         val email = user.email ?: error("No email on account")
         user.reauthenticate(EmailAuthProvider.credential(email, currentPassword))
     }
+
+    /**
+     * The provider to confirm with before deleting the account. Apple comes first on iOS, because only a fresh Apple
+     * authorization lets the app revoke its Sign in with Apple token. Apple can't be offered on Android.
+     */
+    fun deletionConfirmMethod(isIos: Boolean): String {
+        val providers = Firebase.auth.currentUser?.providerData?.map { it.providerId } ?: emptyList()
+        return when {
+            isIos && "apple.com" in providers -> "apple"
+            "google.com" in providers -> "google"
+            else -> "password"
+        }
+    }
+
+    /** Throws when the Google account picked isn't the signed-in one. */
+    suspend fun reauthenticateWithGoogle(tokens: GoogleTokens) {
+        val user = Firebase.auth.currentUser ?: error("Not signed in")
+        user.reauthenticate(GoogleAuthProvider.credential(tokens.idToken, tokens.accessToken))
+    }
+
+    /** Throws when the Apple account picked isn't the signed-in one. */
+    suspend fun reauthenticateWithApple(apple: AppleCredential) {
+        val user = Firebase.auth.currentUser ?: error("Not signed in")
+        user.reauthenticate(
+            OAuthProvider.credential(providerId = "apple.com", idToken = apple.idToken, rawNonce = apple.rawNonce),
+        )
+    }
+
+    fun isWrongPassword(e: Exception): Boolean = e is FirebaseAuthInvalidCredentialsException
 
     /** False for Google/Apple sign-in — there's no password to change. */
     val hasPasswordProvider: Boolean

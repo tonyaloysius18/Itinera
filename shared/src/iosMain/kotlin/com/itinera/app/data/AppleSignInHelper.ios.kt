@@ -27,6 +27,11 @@ actual class AppleSignInHelper {
             }
         }
     }
+
+    actual suspend fun revokeAccess(): Boolean = suspendCoroutine { cont ->
+        val revoke = IosAppleSignIn.revoker
+        if (revoke == null) cont.resume(false) else revoke { ok -> cont.resume(ok) }
+    }
 }
 
 @Composable
@@ -45,4 +50,7 @@ actual fun rememberAppleSignInHelper(): AppleSignInHelper = AppleSignInHelper()
  */
 object IosAppleSignIn {
     var provider: ((onResult: (String?, String?, String?, String?, String?) -> Unit) -> Unit)? = null
+
+    /** Swift revokes the token for the latest authorization and reports whether that worked. */
+    var revoker: ((onResult: (Boolean) -> Unit) -> Unit)? = null
 }

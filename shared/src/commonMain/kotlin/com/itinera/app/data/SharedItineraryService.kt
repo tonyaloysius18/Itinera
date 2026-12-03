@@ -45,6 +45,11 @@ class SharedItineraryService {
         mineRef(uid).document(id).delete()
     }
 
+    /** Takes down everything this user has shared. Must run while their sharedLinks records still exist. */
+    suspend fun unpublishAll(uid: String) {
+        for (link in mineRef(uid).get().documents) runCatching { unpublish(uid, link.id) }
+    }
+
     /** The community feed: approved, listed itineraries, most-copied or newest first. One page (no cursor yet). */
     suspend fun feed(popular: Boolean, limit: Int = 50): List<SharedItinerary> =
         publicRef().where { "feed" equalTo true }

@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 actual class AppleSignInHelper {
     actual suspend fun signIn(): AppleSignInResult =
         AppleSignInResult.Failed("Sign in with Apple is not available on Android")
+
+    actual suspend fun revokeAccess(): Boolean = false
 }
 
 @Composable

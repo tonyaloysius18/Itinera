@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -28,9 +29,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +48,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -67,11 +72,22 @@ fun AccountScreen(
     onForgetAccount: (RememberedAccount) -> Unit = {},
     onAddAccount: () -> Unit,
     onLogOut: () -> Unit,
-    onDeleteAccount: () -> Unit,
+    /** True when the account has to be confirmed with its password; otherwise the Google or Apple sheet opens. */
+    confirmWithPassword: Boolean = false,
+    /** Deletes after confirming the person. Reports null when done or cancelled, or the message to show. */
+    onDeleteAccount: (password: String, onFinished: (error: String?) -> Unit) -> Unit,
     onBack: () -> Unit,
 ) {
     val s = LocalStrings.current
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var deletePassword by remember { mutableStateOf("") }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    fun closeDeleteDialog() {
+        showDeleteDialog = false
+        deletePassword = ""
+        deleteError = null
+    }
     var pendingForget by remember { mutableStateOf<RememberedAccount?>(null) }
 
     // ⬅ FIX — the active row rendered `profile` unconditionally. After the
@@ -315,23 +331,57 @@ fun AccountScreen(
 
     if (showDeleteDialog) {
         AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
+            onDismissRequest = { if (!deleting) closeDeleteDialog() },
             icon = {
                 Icon(Icons.Filled.DeleteForever, contentDescription = null, tint = AccentRed)
             },
             title = { Text(s.deleteAccount) },
             // ⬅ CHANGED — spells out what goes. "Are you sure?" doesn't say that
             // the trips and everything shared with travellers go too.
-            text = { Text(s.deleteAccountLong) },
+            text = {
+                Column {
+                    Text(s.deleteAccountLong)
+                    if (confirmWithPassword) {
+                        Spacer(Modifier.height(14.dp))
+                        OutlinedTextField(
+                            value = deletePassword,
+                            onValueChange = { deletePassword = it; deleteError = null },
+                            label = { Text(s.currentPassword) },
+                            singleLine = true,
+                            enabled = !deleting,
+                            isError = deleteError != null,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    deleteError?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
             shape = RoundedCornerShape(20.dp),
             confirmButton = {
-                TextButton(onClick = {
-                    showDeleteDialog = false
-                    onDeleteAccount()
-                }) { Text(s.delete, color = AccentRed) }
+                if (deleting) {
+                    CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    val canDelete = !confirmWithPassword || deletePassword.isNotBlank()
+                    TextButton(
+                        enabled = canDelete,
+                        onClick = {
+                            deleting = true
+                            deleteError = null
+                            onDeleteAccount(deletePassword) { error ->
+                                deleting = false
+                                if (error == null) closeDeleteDialog() else deleteError = error
+                            }
+                        },
+                    ) { Text(s.delete, color = if (canDelete) AccentRed else AccentRed.copy(alpha = 0.4f)) }
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text(s.cancel) }
+                TextButton(enabled = !deleting, onClick = { closeDeleteDialog() }) { Text(s.cancel) }
             },
         )
     }
