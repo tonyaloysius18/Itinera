@@ -180,9 +180,11 @@ service cloud.firestore {
         // Queries must say which documents they want: the join fan-out asks for unassigned
         // ones (travellerId == ""), everything else for its own (memberIds contains uid).
         // Plain field checks, so Firestore can prove a query from its filters; an unfiltered
-        // list would otherwise hand a member someone else's pass.
+        // list would otherwise hand a member someone else's pass. The owner may see every
+        // pass, and lists them all, unfiltered, when deleting the trip.
         allow list: if isTripMember(tripId)
-          && (resource.data.travellerId == '' || request.auth.uid in resource.data.memberIds);
+          && (tripData(tripId).ownerId == request.auth.uid
+              || resource.data.travellerId == '' || request.auth.uid in resource.data.memberIds);
         allow create: if canEditTrip(tripId) && sharingIsPrivate(tripId, request.resource.data);
         allow delete: if canEditTrip(tripId);
         // A shared pass (travellerIds) must keep that field: app versions from before shared
