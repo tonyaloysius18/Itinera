@@ -1,91 +1,113 @@
-# Itinera — App Privacy (Apple) & Data Safety (Google) draft answers
+# Itinera — App Privacy (Apple) and Data safety (Google) answers
 
-Drafted from a full read of the codebase (Firebase Auth/Firestore/Storage, the Nera Cloudflare
-Worker, RevenueCat, Google Places, Google/Apple Sign-In, Open-Meteo, Unsplash). Review this
-before entering it into App Store Connect / Play Console — I did not submit anything, this is a
-draft for you to check and correct.
+Last checked: 4 December 2026.
 
-## Full data inventory (source of truth for both forms)
+This records what both stores currently declare and why. Keep it, the iOS privacy manifest
+([PrivacyInfo.xcprivacy](../iosApp/iosApp/PrivacyInfo.xcprivacy)) and the privacy policy
+([privacy-policy.html](privacy-policy.html), mirrored in the `itinera-privacy` repo) in step: when
+the app starts collecting something new, update all four places.
 
-| Data | Where it lives | Why collected |
+## What the app collects
+
+| Data | Where it goes | Why |
 |---|---|---|
-| Name, surname | Firestore `users/{uid}` (`UserProfile`) | Profile, greeting Nera by name, trip member display |
-| Email address | Firebase Auth + Firestore profile | Sign-in, account identification, friends & family allowlist |
-| Phone number (`mobile`) | Firestore profile | Optional profile field, shown to trip members |
-| Date of birth (`dob`) | Firestore profile | Optional profile field |
-| Street, city, postal code | Firestore profile | Optional profile field; `city` is also used as Nera's "home city" for travel legs |
-| Profile photo | Firebase Storage + Firestore `photoUrl` | Avatar shown to self and trip members |
-| Trip content (itinerary, activities, legs, dates, notes) | Firestore `trips/{tripId}` | Core app function |
-| Travel documents (tickets, boarding passes, etc., user-uploaded) | Firebase Storage + Firestore `trips/{tripId}/documents` | Core app function (document wallet) — **can include passport/ID photos if the user chooses to upload them**, since the picker doesn't restrict file content |
-| Expenses & debt-splitting records | Firestore `trips/{tripId}/expenses`, `payments` | Core app function — amounts and who-owes-whom, not real payment processing |
-| Checklist items | Firestore `checklists` | Core app function |
-| Nera AI chat messages | Firestore `trips/{tripId}/neraMessages` **and** sent to Anthropic's Claude API via our Cloudflare Worker | AI itinerary planning |
-| Home city, destination cities/countries | Firestore | Itinerary content, sent to Nera as context |
-| Precise device location (heading only, not coordinates) | Device sensor via `CLLocationManager`/Android `SensorManager`, **not transmitted or stored** | In-app compass |
-| Purchase record (Nera Plus lifetime, product id, price) | RevenueCat, keyed by Firebase UID | One-time unlock entitlement |
-| Firebase UID | Firebase Auth, used as the RevenueCat `app_user_id` and Firestore doc keys | Account identity |
-| Reports/blocks (who reported/blocked whom) | Firestore `reports` | User safety feature |
+| Name, email | Firebase Auth and Firestore `users/{uid}` | Sign-in, profile, trip members |
+| Phone, date of birth, postal address (optional) | Firestore profile | Shown to trip members; the city is also sent to Nera as the home city |
+| Firebase user ID | Firestore keys; RevenueCat `app_user_id` | Account identity, purchases |
+| Trips, activities, legs, notes, checklists | Firestore `trips/{tripId}` | Core app |
+| Expenses and cost-splitting records | Firestore `expenses`, `payments` | Core app. Amounts only, no real payments |
+| Photos, tickets, documents | Cloudinary (files), Firestore (records) | Core app. Documents can include ID photos if the user uploads them |
+| Nera chats | Firestore `neraMessages`; sent to Anthropic through the Cloudflare Worker | AI trip planning |
+| Nera usage counts, trip counts, Plus status | Cloudflare (Worker and D1) | Abuse limits, free-trip limit |
+| Purchase record (Nera Plus) | RevenueCat, App Store, Google Play | One-time unlock |
+| Feedback (message, category, images, email, user ID, optional app version and platform) | Google Apps Script to the support inbox | Customer support |
+| Reports and blocks | Firestore `reports`, profile | Safety |
+| Installation ID, device, OS and app details | Google Sign-In and Firebase SDKs on iOS; ML Kit on Android | Run, secure and measure those services. Not linked to the account |
+| Rough location from IP address | Google Sign-In on iOS | Fraud prevention |
 
-**Third parties data is sent to:**
-- **Anthropic** (Claude API) — the content of Nera chat messages (destination, dates, traveller counts, preferences), to generate itineraries. No account identity is sent, just the conversation.
-- **Google** — Sign-In identity token exchange; Places API location/text search queries (no account identity attached).
-- **RevenueCat** — Firebase UID (as `app_user_id`) + purchase event data.
-- **Firebase / Google Cloud** (Auth, Firestore, Storage) and **Cloudflare** (Workers, D1) — infrastructure/hosting for the above; treated as service providers, not independent third-party use.
-- **Open-Meteo** — destination + travel dates only (no identity), for weather.
-- **Unsplash** — destination search text only (no identity), for trip cover photos.
+**Lookups without identity:** Photon (place search text), OpenFreeMap (map tiles), Open-Meteo
+(city and dates), Google Places and Transitous (Nera search phrase, cities and date), Frankfurter
+and ExchangeRate-API (currencies), Unsplash (destination term).
 
-**Not collected:** contacts, precise GPS coordinates, browsing/search history outside the app, advertising identifiers, analytics/crash SDKs (none integrated), payment card/bank details (RevenueCat/Apple/Google handle the actual transaction; the app never sees card data).
+**Not collected:** GPS coordinates (the compass reads only the heading, on the device), contacts,
+advertising IDs, card or bank details. There is no analytics or crash-reporting SDK (no Firebase
+Analytics or Crashlytics).
 
-**Account & data deletion:** supported in-app (Settings → Account → Delete Account), which deletes the Firebase Auth account, the Firestore profile, and (per `TripService.deleteTripCascade`) a trip's documents/expenses/activities/payments/neraMessages when the owner deletes their account.
+**Deletion:** in the app (Settings → Account → Delete Account) and at
+[delete-account.html](delete-account.html). Cloudinary files, Nera server records, RevenueCat
+records, feedback and reports are removed on request by email, as the policy says.
 
 ---
 
-## Apple: App Privacy ("Nutrition Label") — draft
+## Apple: App Privacy
 
-For each category below: **Collected**, and whether it's **linked to identity** (yes, via Firebase UID/email for all of these) and used for **tracking** (no — nothing here is used to track users across other companies' apps/websites for advertising).
+Published in App Store Connect (app 6807706225). No tracking for any type. Matches
+`PrivacyInfo.xcprivacy`.
 
-| Category | Types | Used for |
+**Data Linked to You** — purpose App Functionality for all:
+
+| Category | Type | Source |
 |---|---|---|
-| **Contact Info** | Name, Email Address, Phone Number, Physical Address | App Functionality, Product Personalization |
-| **User Content** | Photos or Videos (profile photo, postcard photos, uploaded documents), Other User Content (itineraries, notes, chat messages, checklists) | App Functionality |
-| **Identifiers** | User ID | App Functionality |
-| **Purchases** | Purchase History | App Functionality |
-| **Location** | *(none — see note)* | — |
-| **Financial Info** | *(none — no card/bank data collected by the app itself)* | — |
-| **Diagnostics** | *(none — no crash/analytics SDK)* | — |
-| **Other Data** | Date of birth | App Functionality |
+| Contact Info | Name, Email Address, Phone Number, Physical Address | Profile |
+| User Content | Photos or Videos | Trip and profile photos, feedback images |
+| User Content | Other User Content | Trips, notes, checklists, Nera chats |
+| User Content | Customer Support | Feedback form |
+| Identifiers | User ID | Firebase user ID |
+| Purchases | Purchase History | Nera Plus |
+| Financial Info | Other Financial Info | Expenses and cost splitting |
+| Location | Coarse Location | Google Sign-In's IP-based estimate, for fraud prevention |
+| Other Data | Other Data Types | Date of birth |
 
-**Note on Location:** technically no `CLLocationManager` *coordinates* are read or stored — only a compass heading. Apple's questionnaire may still expect you to declare **Location (Coarse)** as "collected" simply because the app requests location authorization at all (for the compass). If in doubt, the safer answer is to declare **Coarse Location → App Functionality, not linked to identity** rather than omit it, since the OS-level permission prompt exists.
+**Data Not Linked to You:**
 
-**Data used to track you:** No.
+| Category | Type | Purpose | Source |
+|---|---|---|---|
+| Diagnostics | Other Diagnostic Data | Analytics | Firebase device, OS and app details |
 
----
-
-## Google Play: Data Safety — draft
-
-**Does your app collect or share any of the required user data types?** Yes.
-
-**Is all user data encrypted in transit?** Yes (HTTPS/Firebase/Cloudflare throughout).
-
-**Do you provide a way for users to request data deletion?** Yes (in-app account deletion).
-
-| Category | Type | Collected? | Shared? | Purpose |
-|---|---|---|---|---|
-| Personal info | Name | Yes | No | App functionality, Account management |
-| Personal info | Email address | Yes | No | App functionality, Account management |
-| Personal info | Phone number | Yes | No | App functionality |
-| Personal info | Address | Yes | No | App functionality |
-| Personal info | Other info (date of birth) | Yes | No | App functionality |
-| Photos and videos | Photos | Yes | No | App functionality |
-| Files and docs | Files and docs | Yes | No | App functionality (travel document wallet) |
-| Financial info | Purchase history | Yes | Yes (RevenueCat) | App functionality |
-| App activity | Other user-generated content (itineraries, Nera chat) | Yes | Yes (Anthropic, Nera chat content only) | App functionality |
-| App info and performance | *(none — no crash/analytics SDK)* | No | — | — |
-| Location | *(none collected/transmitted — compass heading only, on-device)* | No* | — | — |
-
-*\* Same caveat as the Apple section: Google's form asks about permissions requested, not just data transmitted. Compass uses `ACCESS_FINE_LOCATION`-adjacent iOS location auth but Android's implementation uses raw sensors with no location permission at all — so this is genuinely iOS-only and arguably doesn't need declaring on the Android side. On iOS's own form (above) I'd lean toward declaring it to be safe.*
+**Privacy policy URL:** https://tonyaloysius18.github.io/itinera-privacy/
 
 ---
 
-## What I did NOT do
-I have not entered any of this into App Store Connect or Play Console — both forms have legal weight (Apple can reject a build over a mismatched label; Google can suspend the app over an inaccurate Data Safety form), so I've drafted it for your review rather than clicking submit myself. Once you confirm this looks right (or correct anything I got wrong about what's collected), I can walk through entering it in both consoles with you, or you can paste this straight in.
+## Google Play: Data safety
+
+Submitted 3 December 2026. It passed Google's quick checks and was in review when this was
+written.
+
+- Collects or shares required data types: **Yes**
+- Encrypted in transit: **Yes**
+- Users can request deletion: **Yes** (account and data deletion URLs point to
+  [delete-account.html](delete-account.html))
+- Sign-up methods: password and OAuth
+
+| Category | Type | Shared | Notes |
+|---|---|---|---|
+| Personal info | Name, Email address, User IDs, Phone number | No | |
+| Personal info | Address | No | Optional; Account management and App functionality (home city sent to Nera) |
+| Personal info | Other info | No | Date of birth |
+| Financial info | Purchase history | Yes | RevenueCat |
+| Financial info | Other financial info | No | Expenses |
+| Photos and videos | Photos | No | Includes feedback images |
+| Files and docs | Files and docs | No | Tickets and documents |
+| App activity | Other user-generated content | Yes | Nera chats to Anthropic; also covers feedback messages |
+| App info and performance | Diagnostics | No | Required, Analytics. ML Kit performance figures and error codes |
+| Device or other IDs | Device or other IDs | No | Required, Analytics. ML Kit installation identifiers |
+
+The table lists only the purposes and optional flags that were checked in this pass. For the
+rest, see Play Console.
+
+**Privacy policy URL:** https://tonyaloysius18.github.io/Itinera/privacy-policy.html
+
+---
+
+## Open questions
+
+- **Shared or processed?** Play marks purchase history and user content as shared (RevenueCat,
+  Anthropic). If both only process data on Itinera's behalf, Google doesn't count it as sharing.
+  If they do count, the user ID (RevenueCat) and the home city and travellers' first names
+  (Anthropic) should be marked shared too. This depends on their contract terms, which haven't
+  been checked.
+- **Approximate location on Play:** not declared. The IP-based estimate is documented for
+  Google's iOS sign-in only.
+- **Nera chats on Play:** could also be declared as "Other in-app messages".
+- **Android location permissions:** MapLibre adds precise and approximate location permissions
+  that the app doesn't use. Removing them would match the form better.
