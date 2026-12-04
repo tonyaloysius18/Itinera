@@ -1309,7 +1309,7 @@ fun TripDetailScreen(
         }
 
         // ═══════════════════════════════════════════════════════════════════
-        // POSTCARD DIALOG — all extra UI (crop, camera, source sheet) are
+        // POSTCARD DIALOG — all extra UI (crop, source sheet) are
         // overlays INSIDE this one dialog (no stacked dialogs → no iOS freeze).
         // The dialog is hidden only while the native gallery picker is up.
         // ═══════════════════════════════════════════════════════════════════
