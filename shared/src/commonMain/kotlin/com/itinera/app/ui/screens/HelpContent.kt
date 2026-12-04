@@ -90,7 +90,7 @@ object HelpContent {
         ),
         Faq(
             "Is there a compass?",
-            "Yes. Open Compass from Settings for a live heading that points to magnetic north. On iPhone it asks for location permission, which Apple requires for the compass to work. Move your device in a figure-8 if it needs calibrating.",
+            "Yes. Open Compass from Settings for a live heading that points to magnetic north. Move your device in a figure-8 if it needs calibrating.",
         ),
 
         // ───────── Your data ─────────

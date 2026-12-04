@@ -10,9 +10,8 @@ import platform.CoreLocation.kCLHeadingFilterNone
 import platform.darwin.NSObject
 
 /**
- * iOS compass via CLLocationManager heading updates. Requires location-when-in-use
- * authorization (Apple ties heading to the location manager) and an
- * NSLocationWhenInUseUsageDescription entry in Info.plist.
+ * iOS compass via CLLocationManager heading updates. Heading updates need no location
+ * authorization, so the app never asks for location permission.
  */
 actual class Compass actual constructor() {
 
@@ -38,7 +37,6 @@ actual class Compass actual constructor() {
     actual fun start() {
         manager.delegate = delegate
         manager.headingFilter = kCLHeadingFilterNone   // report all changes
-        manager.requestWhenInUseAuthorization()
         if (CLLocationManager.headingAvailable()) {
             manager.startUpdatingHeading()
         }

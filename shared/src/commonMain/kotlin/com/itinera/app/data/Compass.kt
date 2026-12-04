@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
  * where 0 = North, 90 = East, 180 = South, 270 = West.
  *
  * Android: SensorManager + ROTATION_VECTOR (no permission).
- * iOS: CLLocationManager heading updates (requires location-when-in-use permission).
+ * iOS: CLLocationManager heading updates (no permission).
  */
 expect class Compass() {
     /** Current heading in degrees (0–360). 0 until [start] delivers a reading. */
